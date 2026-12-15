@@ -1,0 +1,76 @@
+name: Mirror PoseSnap Engines to Hugging Face
+
+on:
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "Target Hugging Face repo (owner/name)"
+        required: true
+        default: "AithaEzio/PoseSnap-Engines"
+      repo_type:
+        description: "Hugging Face repo type"
+        required: true
+        type: choice
+        default: "dataset"
+        options:
+          - dataset
+          - model
+      components:
+        description: "Comma-separated component IDs to mirror, or 'all' for all 18 components (~18.95 GB)"
+        required: true
+        default: "all"
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install huggingface_hub
+        run: python -m pip install --upgrade "huggingface_hub>=0.29.0"
+
+      - name: Check runner disk space
+        run: df -h
+
+      - name: Mirror PoseSnap components to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_HUB_ENABLE_HF_TRANSFER: "0"
+        run: |
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Missing HF_TOKEN repository secret. Add a Hugging Face Write token at Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          python scripts/mirror-to-hf.py \
+            --repo "${{ inputs.repo }}" \
+            --repo-type "${{ inputs.repo_type }}" \
+            --components "${{ inputs.components }}" \
+            --summary-out mirror-manifest.json
+
+      - name: Upload mirror manifest artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hf-mirror-manifest
+          path: mirror-manifest.json
+          retention-days: 30
+
+      - name: Write job summary
+        run: |
+          python - << 'EOF'
+          import json, os
+          m = json.load(open("mirror-manifest.json", encoding="utf-8"))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write(f"## PoseSnap Hugging Face Mirror Complete\n\n")
+              out.write(f"- **Repo:** `{m['repoType']}:{m['repo']}`\n")
+              out.write(f"- **Pinned Revision:** `{m['revision']}`\n")
+              out.write(f"- **Uploaded:** {m['uploaded']} · **Skipped (already mirrored):** {m['skipped']} · **Total:** {m['totalFiles']}\n")
+              out.write(f"- **Mirror 2 (HF):** `{m['hfBaseUrl']}`\n")
+              out.write(f"- **Mirror 3 (hf-mirror):** `{m['hfMirrorBaseUrl']}`\n")
+          EOF
