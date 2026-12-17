@@ -7,7 +7,7 @@
 
 Turn photos and words into editable Genesis poses—on your own PC.
 
-[**Download for Windows x64 · v1.1.2**](https://github.com/AithaEzio/PoseSnap/releases/download/v1.1.2/PoseSnap-1.1.2-Windows-x64.zip) · [Watch the launch film](#watch-posesnap) · [Get started](#get-started) · [Technical guide](#under-the-hood)
+[**Download for Windows x64 · v1.1.2**](https://github.com/AithaEzio/PoseSnap/releases/download/v1.1.2/PoseSnap-1.1.2-Windows-x64.zip) · [**Get PoseSnap v2 on RenderHub**](https://www.renderhub.com/aitha/posesnap) · [Watch the launch film](#watch-posesnap) · [Get started](#get-started) · [Technical guide](#under-the-hood)
 
 **Windows x64 · Local processing · Genesis 8 & 9 · Source available**
 
@@ -46,6 +46,16 @@ No account, API key, subscription, system Python or terminal command is needed f
 - **Expression Gaze & Eyelid Fixes:** Fixed cross-eyed / divergent eye gaze extraction on angled and squinting faces with frontal-plane 3D corneal projection and binocular conjugate gaze coupling, and added calibrated **Equalize eyes**, mirror lock, and L/R asymmetry bars.
 - **Text to Pose (Kimodo) Stability:** Fixed a rare low-RAM runtime unload error (`stdin`) when toggling **Approximate hand shapes** and improved snapshot selection and fallback recovery for jumping and dynamic upright poses.
 - **UI & History Polish:** Stopped expression-only reference photos from appearing in **Pose History → Extractions**, themed Expression Studio & popover scrollbars to match the active app theme, and disabled the default WebView2 right-click browser menu across the app.
+
+## Want more features & higher accuracy? Upgrade to PoseSnap v2
+
+This repository is the free, source-available **PoseSnap v1** edition. If you want next-generation multi-view accuracy, occlusion diagnostics, and SOTA GPU accuracy models, check out **[PoseSnap v2 on RenderHub](https://www.renderhub.com/aitha/posesnap)**:
+
+- **Upfront Multi-Angle Pose Fusion:** Switch between **Single angle** and **Multi-angle** to load 2–5+ viewpoints of a subject and fuse them with one click (**Extract & fuse** + instant **Re-fuse**) to resolve single-view depth ambiguity.
+- **Empirical Occlusion & 3D Evidence Lens:** Color-coded **3D Evidence Lens** (on by default) shows pixel-backed vs. inferred limbs at a glance, paired with reworked **Refine Match**, detected-point SVG overlays, and inline hidden-limb proposals.
+- **Optional SOTA GPU Accuracy Tiers:** Install **WiLoR 3D Hands**, **DPoser-X Hidden-Limb Prior**, and **Accurate Face (SMIRK + 3DDFA-V3)** directly inside **Settings → Engine** with verified resumable downloads.
+
+👉 [**Get PoseSnap v2 on RenderHub**](https://www.renderhub.com/aitha/posesnap)
 
 ## From a photograph to a pose
 
@@ -172,4 +182,4 @@ Photography, music and clip attribution are recorded in [media credits](docs/MED
 
 ## Support the creator
 
-Made by **Aitha**. If PoseSnap helps your work, consider [supporting Aitha on Ko-fi](https://ko-fi.com/aithaezio) or [exploring Aitha's other projects](https://github.com/AithaEzio?tab=repositories).
+Made by **Aitha**. If PoseSnap helps your work, consider [upgrading to PoseSnap v2 on RenderHub](https://www.renderhub.com/aitha/posesnap), [supporting Aitha on Ko-fi](https://ko-fi.com/aithaezio), or [exploring Aitha's other projects](https://github.com/AithaEzio?tab=repositories).
