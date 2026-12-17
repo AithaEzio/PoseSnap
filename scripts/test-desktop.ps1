@@ -1,7 +1,9 @@
 param(
     [switch]$CheckOnly,
     [switch]$PrepareOnly,
-    [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot)
+    [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
+    [string]$EngineSource = '',
+    [string]$ReleaseRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 
@@ -29,9 +31,18 @@ function Get-CoreFile([string]$Root, [string]$Relative) {
 
 try {
     $ProjectRoot = (Resolve-Path -LiteralPath $ProjectRoot).Path
+    $localConfigPath = Join-Path $ProjectRoot 'temp/test-desktop.json'
+    if (Test-Path -LiteralPath $localConfigPath -PathType Leaf) {
+        $localConfig = Get-Content -LiteralPath $localConfigPath -Raw | ConvertFrom-Json
+        if (-not $EngineSource -and $localConfig.engineSource) { $EngineSource = [string]$localConfig.engineSource }
+        if (-not $ReleaseRoot -and $localConfig.releaseRoot) { $ReleaseRoot = [string]$localConfig.releaseRoot }
+    }
     $version = (Get-Content -LiteralPath (Join-Path $ProjectRoot 'package.json') -Raw | ConvertFrom-Json).version
     if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The project application version is invalid.' }
-    $releaseRoot = Join-Path $ProjectRoot 'release'
+    $releaseRoot = if ($ReleaseRoot) { $ReleaseRoot } else { Join-Path $ProjectRoot 'release' }
+    if (-not (Test-Path -LiteralPath $releaseRoot -PathType Container)) {
+        throw "No packaged v$version build was found in $releaseRoot. Build and package the app first; this shortcut does not compile it."
+    }
     $candidates = @(Get-ChildItem -LiteralPath $releaseRoot -Directory -Filter "PoseSnap-$version*-Windows-x64" | ForEach-Object {
         if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked build directory is unsupported: $($_.FullName)" }
         $manifestPath = Join-Path $_.FullName 'manifest.json'
@@ -73,7 +84,17 @@ try {
     if ($CheckOnly) { Write-Host 'Verification passed. No application was launched.'; exit 0 }
     if (Get-Process -Name PoseSnap -ErrorAction SilentlyContinue) { throw 'Close existing PoseSnap windows, then run Test-PoseSnap.cmd again.' }
     $python = Join-Path (Split-Path -Parent $PSScriptRoot) 'runtime/python/python.exe'
-    & $python -X utf8 -I -B (Join-Path $PSScriptRoot 'prepare-test-engines.py') --project $ProjectRoot --build $root
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf) -and $EngineSource) {
+        $python = Join-Path $EngineSource 'runtime/python/python.exe'
+    }
+    if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+        $pythonCmd = Get-Command python.exe -ErrorAction SilentlyContinue
+        if ($pythonCmd) { $python = $pythonCmd.Source }
+    }
+    $prepArgs = @('-X', 'utf8', '-I', '-B', (Join-Path $PSScriptRoot 'prepare-test-engines.py'), '--project', $ProjectRoot, '--build', $root)
+    if ($EngineSource) { $prepArgs += @('--engine-source', $EngineSource) }
+    if ($ReleaseRoot) { $prepArgs += @('--release-root', $releaseRoot) }
+    & $python @prepArgs
     if ($LASTEXITCODE -ne 0) { throw 'Project engine reuse failed. No model downloads were started.' }
     if ($PrepareOnly) { Write-Host 'Test engines are prepared. No application was launched.'; exit 0 }
     $process = Start-Process -FilePath $app -WorkingDirectory $root -WindowStyle Normal -PassThru

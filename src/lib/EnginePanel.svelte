@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Download, ShieldCheck, X, ChevronDown, Cpu, LoaderCircle } from 'lucide-svelte';
   import type { EngineStatus } from './engine';
-  import { bytes, engineIndicator, setupPlan, verificationStatus, type SetupProfile } from './engine';
+  import { bytes, engineIndicator, mirrorLabel, setupPlan, verificationStatus, type SetupProfile } from './engine';
   import EngineLight from './EngineLight.svelte';
   import EngineComponentCard from './EngineComponentCard.svelte';
   import ClueSettings from './ClueSettings.svelte';
@@ -29,7 +29,7 @@
     {#if engine.active}
       <div class="engine-task" role="status"><LoaderCircle class="engine-spinner" size={16}/><span>{engine.message}</span></div>
       {#if engine.verification?.stage}<div class="engine-transfer"><progress max="1" value={verification.fraction} aria-label="Current component verification progress"></progress><small>{verification.detail}</small></div>{/if}
-      {#each engine.transfers as transfer}<div class="engine-transfer"><span>{transfer.label.split(/[\\/]/).pop()}</span><progress max={transfer.total} value={transfer.bytes} aria-label={'Download '+transfer.label}></progress><small>{bytes(transfer.bytes)} / {bytes(transfer.total)}{transfer.bytesPerSecond>0?' · '+bytes(transfer.bytesPerSecond)+'/s':''}</small></div>{/each}
+      {#each engine.transfers as transfer}<div class="engine-transfer"><span>{transfer.label.split(/[\\/]/).pop()}{#if mirrorLabel(transfer)} <small class="engine-mirror-tag">{mirrorLabel(transfer)}</small>{/if}</span><progress max={transfer.total} value={transfer.bytes} aria-label={'Download '+transfer.label}></progress><small>{bytes(transfer.bytes)} / {bytes(transfer.total)}{transfer.bytesPerSecond>0?' · '+bytes(transfer.bytesPerSecond)+'/s':''}</small></div>{/each}
       <button class="secondary wide" onclick={onpause} use:tooltip={'Pause the component task. Partial downloads can resume; working installed files are preserved.'}><X size={15}/> Pause setup</button>
     {:else}
       <div class="engine-setup-profile" role="group" aria-label="PoseSnap setup features">
@@ -37,13 +37,13 @@
         <button class="secondary" class:active={profile==='pose-expression'} aria-pressed={profile==='pose-expression'} disabled={locked} onclick={()=>profile='pose-expression'}>Pose + Expression</button>
         <button class="secondary" class:active={profile==='guidance'} aria-pressed={profile==='guidance'} disabled={locked} onclick={()=>profile='guidance'}>Image guidance</button>
       </div>
-      <p class="setting-note">{profile==='all'?'Extract pose, Pose Studio, Expression Studio and Kimodo Text to Pose.':profile==='guidance'?'Optional CPU depth, normals and albedo maps, including Detailed processing.':'Extract pose, Pose Studio and Expression Studio. Add Kimodo later.'} {plan?.pending.length?bytes(plan.downloadBytes)+' to download · '+bytes(plan.installedBytes)+' to install.':'The selected components are installed.'}</p>
+      <p class="setting-note">{profile==='all'?'Extract pose (with YOLOX fallback), Pose Studio, Expression Studio, Kimodo Text to Pose and Image guidance (Depth, normals & albedo + Detailed six-pass).':profile==='guidance'?'Optional CPU depth, normals and albedo maps, including Detailed processing.':'Extract pose (with YOLOX fallback), Pose Studio and Expression Studio. Add Kimodo or image guidance later.'} {plan?.pending.length?bytes(plan.downloadBytes)+' to download · '+bytes(plan.installedBytes)+' to install.':'The selected components are installed.'}</p>
       {#if plan?.unavailable.length}<p class="component-message" role="alert">Setup is incomplete: {plan.unavailable.join(', ')}. Use the current PoseSnap release or the recovery options below.</p>{/if}
       <div class="engine-actions"><button class="primary" onclick={()=>onsetup(profile)} disabled={locked||!plan?.pending.length||!!plan.unavailable.length} use:tooltip={locked?'Finish the current task first.':plan?.pending.length?'Download, verify and install every component for the selected modes.':'All selected components are installed.'}><Download size={15}/>{plan?.pending.length?(profile==='guidance'?'Set up image guidance':'Set up PoseSnap'):'Components installed'}</button><button class="secondary" onclick={onverify} disabled={locked} use:tooltip={'Hash every declared file again and check the private worker. This can take a minute for large runtimes.'}><ShieldCheck size={15}/> Verify all</button></div>
     {/if}
     <div class="engine-components">
       {#each engine.components.filter(c=>!c.id.startsWith('kimodo-')) as component}
-        <EngineComponentCard {component} {locked} {ondownload} {onimport}>
+        <EngineComponentCard {component} root={engine.root} {locked} {ondownload} {onimport} {onverify}>
           {#if component.id==='clue-body'}<ClueSettings enabled={clueEnabled} disabled={disabled||!!engine.active} installed={component.state==='installed'} onchange={oncluechange}/>{/if}
         </EngineComponentCard>
       {/each}

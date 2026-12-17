@@ -8,4 +8,5 @@ import './settings.css';
 import './expression.css';
 import './text.css';
 import './reference.css';
+window.addEventListener('contextmenu', event => event.preventDefault(), { capture: true });
 mount(App, {target: document.getElementById('app')!});

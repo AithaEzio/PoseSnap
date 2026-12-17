@@ -1,13 +1,36 @@
+export interface ManualDownloadFile {
+  label:string; targetPath:string; size:number; sha256:string; urls:string[];
+}
+export interface EngineTransfer {
+  componentId:string; label:string; bytes:number; total:number; bytesPerSecond:number;
+  sourceIndex?:number; sourceCount?:number; sourceHost?:string;
+}
 export interface EngineComponent {
   id:string; label:string; version:string; required:boolean;
   state:'unchecked'|'checking'|'installed'|'missing'|'attention'; locations:string[]; relativeLocations:string[];
   installedBytes:number; downloadBytes:number|null; source:string|null; downloadSources:string[]; downloadable:boolean; message:string;
+  manualFiles?:ManualDownloadFile[]; downloadFailed?:boolean; mirrorErrors?:string[];
 }
 export interface EngineStatus {
   version:1; root:string; phase:'checking'|'downloading'|'verifying'|'booting'|'ready'|'attention';
   ready:boolean; runtimeReady:boolean; active:boolean; message:string; components:EngineComponent[];
-  transfers:{componentId:string;label:string;bytes:number;total:number;bytesPerSecond:number}[]; gpu:string|null;
+  transfers:EngineTransfer[]; gpu:string|null;
   verification?:{completed:number;total:number;stage?:'inventory'|'hashing'|null;filesExamined?:number;filesTotal?:number;bytesRead?:number;bytesTotal?:number}|null;
+}
+export function mirrorLabel(transfer:EngineTransfer){
+  if(transfer.sourceCount&&transfer.sourceCount>1&&transfer.sourceIndex){
+    return `Mirror ${transfer.sourceIndex}/${transfer.sourceCount}${transfer.sourceHost?' · '+transfer.sourceHost:''}`;
+  }
+  return transfer.sourceHost??'';
+}
+export function mirrorCount(component:EngineComponent){
+  const counts=(component.manualFiles??[]).map(f=>f.urls.length).filter(n=>n>0);
+  if(counts.length)return Math.min(...counts);
+  return component.downloadSources.length?1:0;
+}
+export function webSearchUrl(component:EngineComponent,file?:ManualDownloadFile){
+  const parts=[component.label.replace(/·/g,' '),file?.label??''].map(s=>s.trim()).filter(Boolean);
+  return 'https://www.google.com/search?q='+encodeURIComponent(parts.join(' ')+' download');
 }
 export function verificationStatus(verification:EngineStatus['verification']){
   if(!verification?.stage)return {fraction:0,detail:null};
@@ -48,7 +71,9 @@ export function missingDownloads(engine:EngineStatus){return engine.components.f
 export type SetupProfile='all'|'pose-expression'|'guidance';
 /** A complete setup must report blockers, rather than silently skip them. */
 export function setupPlan(engine:EngineStatus,profile:SetupProfile='all'){
-  const ids=profile==='guidance'?['python','guidance-shade','guidance-shade-detail']:['python','body','camera','segmentation','interaction-detector','wholebody','hands','expression',...(profile==='all'?['kimodo-encoder','kimodo-motion','kimodo-runtime']:[])];
+  const ids=profile==='guidance'
+    ? ['python','guidance-shade','guidance-shade-detail']
+    : ['python','body','camera','segmentation','interaction-detector','legacy-detector','wholebody','hands','expression',...(profile==='all'?['kimodo-encoder','kimodo-motion','kimodo-runtime','guidance-shade','guidance-shade-detail']:[])];
   const pending=ids.map(id=>engine.components.find(c=>c.id===id)).filter((c):c is EngineComponent=>!!c&&c.state!=='installed');
   const unavailable=[...ids.filter(id=>!engine.components.some(c=>c.id===id)),...pending.filter(c=>!c.downloadable).map(c=>c.label)];
   return {pending,unavailable,downloadBytes:pending.reduce((sum,c)=>sum+(c.downloadBytes??0),0),installedBytes:pending.reduce((sum,c)=>sum+c.installedBytes,0)};

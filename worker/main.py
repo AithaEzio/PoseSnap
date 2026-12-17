@@ -122,7 +122,7 @@ def dispatch(method,payload,progress):
         if ENGINE is not None:
             ENGINE.release();ENGINE=None
         import expression
-        if method=='expression_profiles':return {rig:expression.profile(ROOT,rig) for rig in ('g8f','g8m','g9') if (ROOT/'data/face-profiles'/f'{rig}.json').is_file() and read_json(ROOT/'data/face-profiles'/f'{rig}.json',{}).get('mappingVersion') in (3,4,5,6,7,8,9)}
+        if method=='expression_profiles':return {rig:expression.profile(ROOT,rig) for rig in ('g8f','g8m','g9')}
         if method=='connect_expression_figure':return expression.handoff(ROOT,payload,progress,connect=True)
         if method=='retarget_expression':return expression.retarget(ROOT,payload)
         if method=='save_expression':return expression.save(ROOT,payload)

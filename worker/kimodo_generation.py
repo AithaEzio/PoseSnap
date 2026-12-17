@@ -100,13 +100,38 @@ def generate(root, payload, intent, runtime, progress):
             clip_hash=hashlib.sha256(actual.read_bytes()).hexdigest()
             scores=frame_scores(clip,direction,row)
             frames=shortlist(clip,direction,2 if len(seeds)==3 else 6,row)
+            tried=set()
+            clip_candidates=[]
             for index in frames:
+                tried.add(index)
                 try:
                     body=snapshot(root,actor['rigId'],clip,index,actor=actor['id'],prompt=direction)
                     body['bodyGenerator'].update(sourceClip=str(actual.relative_to(root)),sourceClipSha256=clip_hash)
                     body['bodyGenerator']['selectionScore']=scores.get(index,0.)
-                    candidates.append(body)
+                    clip_candidates.append(body)
                 except ValueError:continue
+            if not clip_candidates:
+                for index in sorted(scores,key=lambda i:(scores[i],-abs(i-45)),reverse=True):
+                    if index in tried:continue
+                    tried.add(index)
+                    try:
+                        body=snapshot(root,actor['rigId'],clip,index,actor=actor['id'],prompt=direction)
+                        body['bodyGenerator'].update(sourceClip=str(actual.relative_to(root)),sourceClipSha256=clip_hash)
+                        body['bodyGenerator']['selectionScore']=scores.get(index,0.)
+                        clip_candidates.append(body)
+                        if len(clip_candidates)>=2:break
+                    except ValueError:continue
+                    if len(tried)>=12:break
+            if not clip_candidates:
+                for index in sorted(scores,key=lambda i:(scores[i],-abs(i-45)),reverse=True)[:12]:
+                    try:
+                        body=snapshot(root,actor['rigId'],clip,index,actor=actor['id'],prompt=direction,relaxed=True)
+                        body['bodyGenerator'].update(sourceClip=str(actual.relative_to(root)),sourceClipSha256=clip_hash)
+                        body['bodyGenerator']['selectionScore']=scores.get(index,0.)
+                        clip_candidates.append(body)
+                        if len(clip_candidates)>=2:break
+                    except ValueError:continue
+            candidates.extend(clip_candidates)
         if not candidates:raise ValueError('Kimodo found no valid '+kind(direction)+' snapshot for Person '+str(actor['id'])+'. Your accepted result is kept.')
         actor_candidates.append(candidates)
     records=[];rejected=[];repeated=0

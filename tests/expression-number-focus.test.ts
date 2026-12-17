@@ -4,6 +4,7 @@ import {transpileModule,ScriptTarget} from 'typescript';
 import {beforeEach,afterEach,describe,it,expect,vi} from 'vitest';
 import {liveNumber} from '../src/lib/liveNumber';
 import {adjustDetail,detailValue,detailSliders} from '../src/lib/expression/details';
+import {adjustDetailWithMirror} from '../src/lib/expression/asymmetry';
 import {defaultOptions} from '../src/lib/expression/types';
 
 // Run the actual Svelte handlers with a connected target and isolated transport.
@@ -29,7 +30,7 @@ function setup(rig='g8m'){
   const workspace=handlers('src/lib/expression/ExpressionWorkspace.svelte',['fit','queueRefit','numberFocus','changeOptions'],ctx);
   const controls=handlers('src/lib/expression/ExpressionControls.svelte',['holdRefit','strength','detail'],{
     get source(){return ctx.source;},get busy(){return ctx.busy;},get options(){return ctx.options;},
-    onNumberFocus:workspace.numberFocus,onChange:workspace.changeOptions,adjustDetail
+    onNumberFocus:workspace.numberFocus,onChange:workspace.changeOptions,adjustDetail,adjustDetailWithMirror,mirrorLock:false
   });
   function field(id='strength'){
     const input=new Field(),hold=controls.holdRefit(input),current=()=>id==='strength'?ctx.options.strength*100:detailValue(id,ctx.source,ctx.options)*100;

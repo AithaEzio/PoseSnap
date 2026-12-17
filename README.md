@@ -7,7 +7,7 @@
 
 Turn photos and words into editable Genesis poses—on your own PC.
 
-[**Download for Windows x64 · v1.1.1**](https://github.com/AithaEzio/PoseSnap/releases/download/v1.1.1/PoseSnap-1.1.1-Windows-x64.zip) · [Watch the launch film](#watch-posesnap) · [Get started](#get-started) · [Technical guide](#under-the-hood)
+[**Download for Windows x64 · v1.1.2**](https://github.com/AithaEzio/PoseSnap/releases/download/v1.1.2/PoseSnap-1.1.2-Windows-x64.zip) · [Watch the launch film](#watch-posesnap) · [Get started](#get-started) · [Technical guide](#under-the-hood)
 
 **Windows x64 · Local processing · Genesis 8 & 9 · Source available**
 
@@ -36,14 +36,16 @@ https://github.com/user-attachments/assets/a85fcd09-58cc-46c7-b85b-56ad5f204716
 
 No account, API key, subscription, system Python or terminal command is needed for ordinary app setup. Required engines have download sources; Pause/retry preserves checked resumable parts. After installation, image processing and generation run locally.
 
-**Body connections are optional.** Built-in rigs support Genesis 8 Female, Genesis 8 Male and Genesis 9. Connect a selected figure only when you want to read its compatible rig metadata. Expression export uses a separate facial connection so PoseSnap can discover the available controls.
+**Body and expression `.duf` export work out of the box.** Built-in profiles support Genesis 8 Female, Genesis 8 Male and Genesis 9 without connecting DAZ Studio first. Connect a selected figure when you want to read its custom rig/facial metadata or apply directly via **Open in DAZ Studio**.
 
-## What’s new in v1.1.1
+## What’s new in v1.1.2
 
-- Extract one Photo or Depth reference at a time. Relative depth uses brighter values for nearer surfaces. Metric depth requires original units and camera calibration.
-- Install optional **Image maps** in Settings → Engine (about 66 MB) to inspect ShadeNet depth, normals and albedo. Automatic guidance can retain baseline extraction when it lacks usable evidence.
-- History preserves saved participants when detections change, keeps distinct face observations separate, and restores the correct fit notes with Undo and Redo.
-- In focused tests, the Rust worker exchange used about half the transient allocation, and archive inventory lookup fell from 59.6 ms to 1.3 ms. Warm native startup was 219 ms on both tested builds.
+- **Reliable Engine Downloads (3-Mirror Fallback + Manual Guide):** Fixed moved upstream model links (including `microsoft/moge-2-vitl-normal`), added 3–4 verified mirrors with automatic fast-failover for all downloadable components, and added an in-app **Manual web guide** with direct mirror links, SHA-256 checksums, and local import actions.
+- **Complete "All Modes" Setup:** **All modes** now includes the YOLOX fallback detector and both Image Guidance components (Depth, normals & albedo and Detailed six-pass), and **Pose + Expression** includes the YOLOX fallback detector.
+- **Offline Expression `.duf` Export (G8F / G8M / G9):** Expression Studio can now save `.duf` expression presets out of the box using built-in base Genesis facial controls without connecting DAZ Studio first (live **Open in DAZ Studio** apply still uses **Connect selected face**).
+- **Expression Gaze & Eyelid Fixes:** Fixed cross-eyed / divergent eye gaze extraction on angled and squinting faces with frontal-plane 3D corneal projection and binocular conjugate gaze coupling, and added calibrated **Equalize eyes**, mirror lock, and L/R asymmetry bars.
+- **Text to Pose (Kimodo) Stability:** Fixed a rare low-RAM runtime unload error (`stdin`) when toggling **Approximate hand shapes** and improved snapshot selection and fallback recovery for jumping and dynamic upright poses.
+- **UI & History Polish:** Stopped expression-only reference photos from appearing in **Pose History → Extractions**, themed Expression Studio & popover scrollbars to match the active app theme, and disabled the default WebView2 right-click browser menu across the app.
 
 ## From a photograph to a pose
 
@@ -69,7 +71,7 @@ https://github.com/user-attachments/assets/1bc34f21-d9f2-4e65-a42e-33676fa352bb
 
 ## Capture an expression
 
-In **Expression Studio**, select a face and extract its expression locally. Compare with neutral, adjust strength and fine-tune facial regions, eyelids, gaze, cheeks and visible tongue estimates. Connect the matching DAZ face to discover which movements it supports.
+In **Expression Studio**, select a face and extract its expression locally. Compare with neutral, adjust strength, inspect L/R asymmetry with **Equalize eyes**, and fine-tune facial regions, eyelids, gaze, cheeks and visible tongue estimates. Save `.duf` expression presets immediately using built-in Genesis 8/9 controls, or connect the matching DAZ face for custom limits and live **Open in DAZ Studio** apply.
 
 Hidden facial detail, strong occlusion and extreme head angles can need manual correction. The preview is an adapted face, not your Genesis figure's own shape.
 
@@ -101,7 +103,7 @@ https://github.com/user-attachments/assets/7415b7f6-e528-40a2-b11c-8bb40a5912a7
 | Extract body poses | Supported NVIDIA GPU/driver; the app requires at least 8 GB VRAM |
 | Kimodo Text to Pose | NVIDIA GPU with at least 4 GiB free VRAM and about 10 GiB free system RAM for the CPU text encoder |
 | Facial extraction | Optional local MediaPipe expression component and private runtime; facial analysis runs on CPU |
-| Direct DAZ application | Matching supported Genesis figure selected in DAZ Studio; facial export needs its facial connection |
+| Direct DAZ application | Matching supported Genesis figure selected in DAZ Studio; offline `.duf` export works without connecting DAZ first |
 
 The development machine used an RTX 5070 Ti with 16 GB VRAM. That is not a certification of every other configuration. Close unused GPU-heavy applications if memory is tight.
 
@@ -125,7 +127,7 @@ Before updating, back up your own **data** folder and preserve the previous work
 
 The application code has different rules: noncommercial software distributions retain attribution and provide corresponding source; commercial app/code redistribution and commercial hosted generation require separate permission. See [the licence](LICENSE). This is **source-available software**, not an OSI open-source licence. Upstream models, artwork and your input materials retain their own terms.
 
-[Browse the tagged v1.1.1 source](https://github.com/AithaEzio/PoseSnap/tree/v1.1.1) · [Developer instructions](docs/DEVELOPING.md)
+[Browse the tagged v1.1.2 source](https://github.com/AithaEzio/PoseSnap/tree/v1.1.2) · [Developer instructions](docs/DEVELOPING.md)
 
 ## Under the hood
 
@@ -153,7 +155,7 @@ The local 5 November 2026 repair build passed **330 frontend, 321 worker and 50 
 
 These are distinct evidence classes. The full photographic neural-quality suite and live DAZ behaviour were not requalified in that pass. Floor and partner-contact workflows retain experimental labels. The unsigned Windows release and other hardware/native-DPI configurations have corresponding limits. Runtime-ready badges describe health, not model-quality certification.
 
-Use the [v1.1.1 release checksum](https://github.com/AithaEzio/PoseSnap/releases/tag/v1.1.1) and the manifest inside the Windows ZIP for the exact uploaded package. The public source tree excludes private evaluation data and is not a promise that every private test can run without its fixtures.
+Use the [v1.1.2 release checksum](https://github.com/AithaEzio/PoseSnap/releases/tag/v1.1.2) and the manifest inside the Windows ZIP for the exact uploaded package. The public source tree excludes private evaluation data and is not a promise that every private test can run without its fixtures.
 </details>
 
 ## Credits

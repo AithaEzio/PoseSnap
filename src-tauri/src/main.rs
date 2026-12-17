@@ -9,7 +9,7 @@ mod face_assets;
 mod external;
 mod engagement;
 #[cfg(windows)] mod bootstrap;
-use engine::{Engine, Snapshot};
+use engine::{BrowserState, Engine, Snapshot, VerifyMode};
 #[cfg(windows)] use std::os::windows::process::CommandExt;
 
 struct Transport {
@@ -180,7 +180,7 @@ fn startup_preferences(root:&Path)->String {
     let motion=saved["motion"].as_str().filter(|v|["auto","reduced"].contains(v)).unwrap_or("auto");
     let extraction=saved["extractionMethod"].as_str().filter(|v|["auto","pure","smart"].contains(v)).unwrap_or("auto");
     let guidance=saved["imageGuidance"].as_str().filter(|v|["off","auto"].contains(v)).unwrap_or("auto");
-    format!("window.__POSESNAP_INITIAL_SETTINGS__={};",json!({"theme":theme,"motion":motion,"extractionMethod":extraction,"clueEnabled":saved["clueEnabled"].as_bool().unwrap_or(false),"zeroCroppedJoints":saved["zeroCroppedJoints"].as_bool().unwrap_or(true),"imageGuidance":guidance,"depthInputType":saved["depthInputType"].as_str().filter(|v|["relative","metric"].contains(v)).unwrap_or("relative")}))
+    format!("window.__POSESNAP_INITIAL_SETTINGS__={};window.addEventListener('contextmenu',function(e){{e.preventDefault();}},true);",json!({"theme":theme,"motion":motion,"extractionMethod":extraction,"clueEnabled":saved["clueEnabled"].as_bool().unwrap_or(false),"zeroCroppedJoints":saved["zeroCroppedJoints"].as_bool().unwrap_or(true),"imageGuidance":guidance,"depthInputType":saved["depthInputType"].as_str().filter(|v|["relative","metric"].contains(v)).unwrap_or("relative")}))
 }
 fn local_settings(root:&Path,payload:Value)->Result<Value,String> {
     let path=root.join("data/settings.json");
@@ -216,8 +216,8 @@ async fn engine_task(app:tauri::AppHandle,state:tauri::State<'_,Arc<Engine>>,wor
         worker.stop();
         let emit=|s|{let _=app.emit("engine-status",s);};
         let result=match action.as_str(){
-            "check"|"verify"=>engine.verify(action=="verify",&emit),
-            "install"=>engine.install(component_id.as_deref().ok_or("Choose a component")?,source.as_deref().map(Path::new),true,&emit),
+            "check"|"verify"=>engine.verify(if action=="verify"{VerifyMode::FullHash}else{VerifyMode::Cached},&emit),
+            "install"=>engine.install(component_id.as_deref().ok_or("Choose a component")?,source.as_deref().map(Path::new),BrowserState::Open,&emit),
             _=>Err("Unsupported component task".into()),
         };
         let snapshot=result?;
@@ -416,7 +416,7 @@ mod engine_integration {
         let engine=Engine::new(root.clone()).unwrap();
         let started=std::time::Instant::now();
         let last=Mutex::new((String::new(),std::time::Instant::now()));
-        let snapshot=engine.verify(false,&|s|{
+        let snapshot=engine.verify(VerifyMode::Cached,&|s|{
             let mut last=last.lock().unwrap();
             if last.0!=s.message || last.1.elapsed()>=std::time::Duration::from_secs(3){
                 if let Some(v)=s.verification {eprintln!("{:.1}s · {} · {}/{} components · {}/{} files · {:.1}/{:.1} MiB read",started.elapsed().as_secs_f64(),s.message,v.completed,v.total,v.files_examined,v.files_total,v.bytes_read as f64/1048576.,v.bytes_total as f64/1048576.);}
@@ -428,7 +428,7 @@ mod engine_integration {
         assert!(failures.is_empty(),"{}",failures.join("\n"));
         // Repeat the exact browser-only then full-check sequence used at launch.
         let repeated=std::time::Instant::now();let second=Engine::new(root.clone()).unwrap();assert!(second.verify_browser().unwrap());
-        let rehashed=Mutex::new(Vec::new());second.verify(false,&|s|{if s.verification.as_ref().is_some_and(|v|v.stage.as_deref()==Some("hashing")){rehashed.lock().unwrap().push(s.message);}}).unwrap();
+        let rehashed=Mutex::new(Vec::new());second.verify(VerifyMode::Cached,&|s|{if s.verification.as_ref().is_some_and(|v|v.stage.as_deref()==Some("hashing")){rehashed.lock().unwrap().push(s.message);}}).unwrap();
         let cached_rehashes=rehashed.lock().unwrap().clone();
         assert!(cached_rehashes.is_empty(),"Unchanged launch rehashed components: {:?}",cached_rehashes);
         let cached_seconds=repeated.elapsed().as_secs_f64();
@@ -447,7 +447,7 @@ mod engine_integration {
     fn upstream_public_download_metadata() {
         // HEAD validates HTTPS/redirects and advertised sizes without downloading weights.
         let root=tempfile::tempdir().unwrap(); let engine=Engine::new(root.path().into()).unwrap();
-        let client=download::client(false).unwrap();
+        let client=download::client(download::TlsPolicy::HttpsOnly).unwrap();
         for c in &engine.catalogue.components {
             for artifact in &c.artifacts {
                 for url in &artifact.urls {

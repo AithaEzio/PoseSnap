@@ -4,6 +4,7 @@ from pathlib import Path
 from urllib.parse import quote
 from storage import atomic_json, read_json, image_dir, identifier, signature
 from rigs import RIG_LABELS
+from expression_calibration import EXPRESSION_CALIBRATION_MODES, calibrate_actions
 
 ENGINE='mediapipe-1.1.0-face-v1'
 REGIONS=('brows','eyes','mouth','cheeks','gaze')
@@ -93,6 +94,9 @@ def options(value):
     if not isinstance(adjustments,dict) or set(adjustments)-set((*ACTIONS,*EXTRAS)):raise ValueError('Unknown expression adjustment')
     settings=dict(strength=strength,regions=groups,neutralRegions=list(dict.fromkeys(neutral)))
     if adjustments:settings['adjustments']={k:finite(v,0,1,'expression adjustment') for k,v in adjustments.items()}
+    if 'calibration' in value and value['calibration'] is not None:
+        if value['calibration'] not in EXPRESSION_CALIBRATION_MODES:raise ValueError('Invalid expression calibration mode')
+        settings['calibration']=value['calibration']
     return settings
 
 # Base control identifiers and signed directions audited against local metadata.
@@ -198,25 +202,33 @@ def cache_profile(root,raw,rig_id):
             for suffix,sign in signs.items():mappings.append(dict(action='eyeLook'+suffix,driver=driver['id'],weight=sign*gain/2,region='gaze'))
     if not mappings:raise ValueError('No supported facial driving controls were found. Select a base Genesis figure with its facial controls loaded; Genesis 8.1 is a separate rig and is not supported.')
     # A partial transfer is explicit; no invented rotations for missing controls.
-    profile=dict(version=1,mappingVersion=9,rigId=rig_id,label=RIG_LABELS[rig_id],drivers=clean,mappings=mappings,unsupported=[a for a in (*ACTIONS,*EXTRAS) if not any(m['action']==a for m in mappings)],pairedGazeAxes=paired_axes)
+    profile=dict(version=1,mappingVersion=9,rigId=rig_id,label=RIG_LABELS[rig_id],metadataSource='daz-selection',drivers=clean,mappings=mappings,unsupported=[a for a in (*ACTIONS,*EXTRAS) if not any(m['action']==a for m in mappings)],pairedGazeAxes=paired_axes)
     if anatomy is not None:profile['anatomy']=anatomy
     profile['signature']=hashlib.sha256(json.dumps(profile,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     atomic_json(root/'data/face-profiles'/f'{rig_id}.json',profile)
     return profile
 
-def profile(root,rig_id):
+def profile(root,rig_id,require_connected=False):
     if rig_id not in RIG_LABELS:raise ValueError('Unsupported Genesis generation')
     result=read_json(root/'data/face-profiles'/f'{rig_id}.json')
     if result and result.get('version')==1 and result.get('mappingVersion') in (3,4,5,6,7,8):
         raw=dict(version=1,rigId=rig_id,drivers=result['drivers'])
         if 'anatomy' in result:raw['anatomy']=result['anatomy']
         result=cache_profile(root,raw,rig_id)
-    if not result or result.get('version')!=1 or result.get('mappingVersion')!=9:raise ValueError('Connect or refresh the selected '+RIG_LABELS[rig_id]+' face first. Body rig connections are separate.')
-    return result
+    if result and result.get('version')==1 and result.get('mappingVersion')==9:
+        if result.get('metadataSource')!='daz-selection':
+            result=dict(result,metadataSource='daz-selection')
+        return result
+    if require_connected:
+        raise ValueError('Connect or refresh the selected '+RIG_LABELS[rig_id]+' face first. Body rig connections are separate.')
+    from expression_defaults import default_profile
+    return default_profile(rig_id)
 
 def retarget(root,payload):
     canonical=source(root,payload['source']);settings=options(payload['options']);target=profile(root,payload['rigId'])
     observed={**canonical['face']['actions'],**canonical['face'].get('extras',{}),**settings.get('adjustments',{})}
+    if settings.get('calibration')=='perceptual':
+        observed=calibrate_actions(observed,payload['rigId'],landmarks=canonical['face'].get('landmarks'),matrix=canonical['face'].get('matrix'),adjustments=settings.get('adjustments'),neutral_regions=settings.get('neutralRegions'))
     drivers={d['id']:d for d in target['drivers']};contributions={};supported=[]
     for mapping in target['mappings']:
         r=mapping['region']
@@ -238,6 +250,8 @@ def retarget(root,payload):
         anatomy=target.get('anatomy',{})
         if observed.get('tongueOut',0)>.2 and not anatomy.get('tongue'):warnings.append('Genesis 9 uses a separate Mouth attachment. Load it on this figure and Refresh face to verify visible tongue support.')
         if settings['regions']['gaze'] and not anatomy.get('eyes'):warnings.append('Genesis 9 uses a separate Eyes attachment. Load it on this figure and Refresh face to verify visible eye direction.')
+    if target.get('metadataSource')=='builtin':
+        warnings.append('Using built-in base '+RIG_LABELS[payload['rigId']]+' facial controls for DUF export. Connect a figure in DAZ Studio to verify custom limits, attachments, or apply directly.')
     warnings.append('Semantic facial transfer. The mannequin is an approximation; custom Genesis facial shape is preserved.')
     preview={}
     for m in target['mappings']:
@@ -371,12 +385,13 @@ def handoff(root,payload,progress,connect=False,zero=False):
     if not executable.is_file() or executable.name.lower()!='dazstudio.exe':raise ValueError('Choose DAZ Studio 6’s DAZStudio.exe in Settings → DAZ Studio.')
     rig_id=payload['rigId'] if connect or zero else validated_target(root,payload)['rigId']
     if rig_id not in RIG_LABELS:raise ValueError('Unsupported Genesis generation')
+    connected_profile=None if connect or zero else profile(root,rig_id,require_connected=True)
     job_id=uuid.uuid4().hex;folder=root/'temp/daz'/job_id;folder.mkdir(parents=True)
     active=payload.get('_jobId',job_id)
     if not isinstance(active,str) or not re.fullmatch(r'[A-Za-z0-9-]{1,79}',active):raise ValueError('Invalid expression job')
     cancel=root/'temp/jobs'/(active+'.cancel');cancel.parent.mkdir(parents=True,exist_ok=True)
     ack=folder/'ack.json';status=folder/'status.json';config=dict(version=1,rigId=rig_id,label=RIG_LABELS[rig_id],jobId=job_id,ack=str(ack).replace('\\','/'),status=str(status).replace('\\','/'),cancel=str(cancel).replace('\\','/'),connect=connect,zero=zero)
-    if not connect and not zero:config.update(expression=validated_target(root,payload),profile=profile(root,rig_id))
+    if not connect and not zero:config.update(expression=validated_target(root,payload),profile=connected_profile)
     script=folder/('connect-expression.dsa' if connect else 'zero-expression.dsa' if zero else 'apply-expression.dsa')
     script.write_text(Path(__file__).with_name('expression_figure.dsa').read_text(encoding='utf-8').replace('__POSESNAP_CONFIG__',json.dumps(config,ensure_ascii=True,allow_nan=False)),encoding='utf-8')
     progress('Reading selected facial controls' if connect else 'Waiting for DAZ to zero PoseSnap controls' if zero else 'Waiting for DAZ to apply expression',25)

@@ -22,7 +22,7 @@
     "models/camera/model.pt": {
       "size": 1323815904,
       "sha256": "280741fd09bc3f403ccff9967784c2a391b52d2c0742ae3efdb21d9f90cc1a01",
-      "source": "https://huggingface.co/Ruicheng/moge-2-vitl-normal"
+      "source": "https://huggingface.co/microsoft/moge-2-vitl-normal"
     },
     "models/detection/yolox_s.onnx": {
       "size": 35858002,

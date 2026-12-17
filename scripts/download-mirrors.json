@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "mirrorRepo": {
+    "repo": "AithaEzio/PoseSnap-Engines",
+    "repoType": "dataset",
+    "revision": "5dee08b98da9c80d7fd4757c0674abbca5050cd3",
+    "hfBaseUrl": "https://huggingface.co/datasets/AithaEzio/PoseSnap-Engines/resolve/5dee08b98da9c80d7fd4757c0674abbca5050cd3",
+    "hfMirrorBaseUrl": "https://hf-mirror.com/datasets/AithaEzio/PoseSnap-Engines/resolve/5dee08b98da9c80d7fd4757c0674abbca5050cd3"
+  },
+  "sourceOverrides": {
+    "camera": "https://huggingface.co/microsoft/moge-2-vitl-normal"
+  },
+  "upstreamOverrides": {
+    "280741fd09bc3f403ccff9967784c2a391b52d2c0742ae3efdb21d9f90cc1a01": [
+      "https://huggingface.co/microsoft/moge-2-vitl-normal/resolve/645fabb53d03bef4aba84af20855c47b5dc0fe50/model.pt"
+    ]
+  },
+  "removedUrls": [
+    "https://huggingface.co/Ruicheng/moge-2-vitl-normal/resolve/main/model.pt"
+  ]
+}

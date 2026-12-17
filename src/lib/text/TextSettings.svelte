@@ -28,6 +28,6 @@
   <KimodoControls runtime={runtime?.kimodo} busy={busy||pending} {stage} desktop={api.desktop} onruntime={onkimodo}/>
   <div class="text-setup-actions"><button class="primary" disabled={busy||pending||!setup?.pending.length||!!setup.unavailable.length} onclick={installKimodo}><Download size={15}/>{!kimodoComponents.length?'Open desktop app to check components':setup?.pending.length?'Set up Text to Pose':'Kimodo components installed'}</button></div>
   <p class="setting-note">{#if kimodoComponents.length}{bytes(kimodoBytes)} remaining for Kimodo. Setup also installs missing shared PoseSnap components.{:else}Open the desktop app to check component sizes and portable locations.{/if} No cloud inference or CPU motion fallback.</p>
-  <div class="engine-components">{#each kimodoComponents as component}<EngineComponentCard {component} locked={busy||pending||!api.desktop} category="Kimodo · Optional" ondownload={download} onimport={importFile}/>{/each}</div>
+  <div class="engine-components">{#each kimodoComponents as component}<EngineComponentCard {component} root={engine?.root??''} locked={busy||pending||!api.desktop} category="Kimodo · Optional" ondownload={download} onimport={importFile}/>{/each}</div>
   {#if error}<p class="text-error" role="alert">{error}</p>{/if}
 </section>

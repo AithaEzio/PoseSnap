@@ -1,6 +1,6 @@
 [package]
 name = "posesnap"
-version = "1.1.1"
+version = "1.1.2"
 authors = ["Aitha"]
 description = "Convert photos into Genesis 8 and 9 poses locally for DAZ Studio."
 edition = "2021"

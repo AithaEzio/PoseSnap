@@ -1,4 +1,4 @@
-# PoseSnap v1.1.1 for Windows
+# PoseSnap v1.1.2 for Windows
 
 Extract one photo or depth reference at a time. Use a new folder and keep your previous working installation for rollback.
 
@@ -8,7 +8,7 @@ This core contains the interface, preview assets, worker source, licences and pi
 
 ## Add engines
 
-Open **Settings → Engine**, choose **All modes** or **Pose + Expression**, then select **Set up PoseSnap**. The app downloads, checks and installs every component for that selection. The tested Python/CUDA, Kimodo, person-detector and licensed SAM body packs are served from [PoseSnap releases](https://github.com/AithaEzio/PoseSnap/releases); other models use their pinned upstream sources. No paid server, system Python, terminal commands or manual joining of download parts is needed. CLUE remains optional, off by default, and requires separate authorised upstream access.
+Open **Settings → Engine**, choose **All modes** or **Pose + Expression**, then select **Set up PoseSnap**. The app downloads, checks and installs every component for that selection using 3–4 verified mirrors with automatic failover (including the updated `microsoft/moge-2-vitl-normal` camera model). If a network or firewall blocks automatic downloads, open any component's **Manual web guide** for direct browser mirror links, expected SHA-256 hashes, and local import actions. No paid server, system Python, terminal commands or manual joining of download parts is needed. CLUE remains optional, off by default, and requires separate authorised upstream access.
 
 Keep the app open during setup. Pause preserves resumable bytes. Retry continues from checked parts; existing working files are replaced only after validation. The interface reports required download/installed sizes and checks temporary disk headroom. All modes currently use about 22.8 GB installed; Pose + Expression uses about 13.5 GB. Setup can temporarily need more space while checking and replacing files. Offline Import folder/file remains available for recovery.
 
@@ -20,7 +20,7 @@ PoseSnap creates **data**, **temp** and **logs** locally on first use. Your sett
 
 If startup fails, run **PoseSnap.exe --engine-setup** to verify or import Private WebView2 before opening the workspace. Re-extract corrupted archives into a new folder. Avoid merging versions. Keep the previous working folder as a rollback set until your own workflows are verified.
 
-This is an unsigned v1.1.1 build. Live DAZ testing is outside this release verification. See manifest.json and manifests/build-receipt.json for exact file, component and source identities. Optional engine quality and hardware limits remain separate from runtime-ready badges. Component licences, including SAM, DINOv3 and MHR, remain applicable to their downloads and use.
+This is an unsigned v1.1.2 build. Live DAZ testing is outside this release verification. See manifest.json and manifests/build-receipt.json for exact file, component and source identities. Optional engine quality and hardware limits remain separate from runtime-ready badges. Component licences, including SAM, DINOv3 and MHR, remain applicable to their downloads and use.
 
 ## Extract pose
 

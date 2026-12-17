@@ -55,12 +55,14 @@ def preparation_lock(project):
         finally:stream.seek(0);msvcrt.locking(stream.fileno(),msvcrt.LK_UNLCK,1)
 
 
-def prepare(project, build, progress=print):
+def prepare(project, build, progress=print, engine_source=None, release_root=None):
     project=project.resolve();build=build.resolve()
-    if build.parent!=project/'release' or not build.name.startswith('PoseSnap-'):
+    source_root=Path(engine_source).resolve() if engine_source else project
+    expected_release=Path(release_root).resolve() if release_root else project/'release'
+    if build.parent!=expected_release or not build.name.startswith('PoseSnap-'):
         raise ValueError('Choose a packaged test build directly inside this project\'s release folder.')
-    if os.name!='nt' or project.stat().st_dev!=build.stat().st_dev:
-        raise ValueError('Engine reuse needs the project and test build on the same Windows volume; no large-copy fallback is used.')
+    if os.name!='nt' or source_root.stat().st_dev!=build.stat().st_dev:
+        raise ValueError('Engine reuse needs the engine source and test build on the same Windows volume; no large-copy fallback is used.')
     manifest=read(build/'manifest.json',{})
     version=read(project/'package.json',{}).get('version')
     if manifest.get('kind')!='portable-core' or manifest.get('channel') not in ('development','candidate') or manifest.get('version')!=version:
@@ -104,7 +106,7 @@ def prepare(project, build, progress=print):
                     if relative in seen or relative in manifest['files'] or not relative.startswith(('runtime/','models/','vendor/')) or relative.startswith('runtime/webview2/') or type(item.get('size')) is not int or item['size']<0 or not re.fullmatch(r'[0-9a-f]{64}',item.get('sha256','')):
                         raise ValueError('Invalid or overlapping engine component inventory: '+relative)
                     seen.add(relative)
-                    paths.append((item,safe_path(project,relative,checked_dirs),safe_path(build,relative,checked_dirs)))
+                    paths.append((item,safe_path(source_root,relative,checked_dirs),safe_path(build,relative,checked_dirs)))
                 progress('Reusing installed '+component.get('label',component['id'])+'...',flush=True)
                 row=dict(id=component['id'],required=component.get('required',False),files=len(paths),linked=0,existing=0)
                 conflicts=[item['path'] for item,source,target in paths if target.exists() and not matches(target,item)]
@@ -136,8 +138,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project',type=Path,required=True)
     parser.add_argument('--build',type=Path,required=True)
+    parser.add_argument('--engine-source',type=Path,default=None)
+    parser.add_argument('--release-root',type=Path,default=None)
     args=parser.parse_args()
-    report=prepare(args.project,args.build)
+    report=prepare(args.project,args.build,engine_source=args.engine_source,release_root=args.release_root)
     print(f"Reused engines: {report['linkedFiles']} new file links; no downloads or weight copies.")
     missing=[row['id'] for row in report['components'] if row['required'] and row['state']!='available']
     if missing:

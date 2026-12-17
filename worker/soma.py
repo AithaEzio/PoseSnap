@@ -46,7 +46,7 @@ def validate_clip(clip):
     return {name:i for i, name in enumerate(names)}
 
 
-def snapshot(root, rig_id, clip, index, actor=1, prompt=''):
+def snapshot(root, rig_id, clip, index, actor=1, prompt='', relaxed=False):
     from textpose import neutral, frame
     from daz import validate_pose
     names = validate_clip(clip)
@@ -97,7 +97,8 @@ def snapshot(root, rig_id, clip, index, actor=1, prompt=''):
         actual = worlds[mapping[key]]@rest_frame(rig, key, mapping)[:, 1]
         target = source[names[BODY[key]]]@source_frame(key, names, rest)[:, 1]
         errors.append(math.degrees(math.acos(float(np.clip(unit(actual)@unit(target), -1, 1)))))
-    if max(errors) > 55 or np.percentile(errors, 95) > 35: raise ValueError('This SOMA snapshot exceeds the captured rig’s movement limits. Another frame is needed.')
+    max_limit, p95_limit = (75, 50) if relaxed else (55, 35)
+    if max(errors) > max_limit or np.percentile(errors, 95) > p95_limit: raise ValueError('This SOMA snapshot exceeds the captured rig’s movement limits. Another frame is needed.')
     from hand_design import apply as shape_hand
     for side in ('l','r'):shape_hand(pose,dict(part=side+'_hand',movement='relaxed',amount=1. if side=='l' else .85))
     pose.pop('handGoals',None)
@@ -107,7 +108,9 @@ def snapshot(root, rig_id, clip, index, actor=1, prompt=''):
     from body_contacts import kind,requirements
     contact_kind=kind(prompt)
     if contact_kind=='upright' and all(state=='air' for state in support.values()) and source_clearance-2. < .5:
-        raise ValueError('The source contact prediction disagrees with its foot height. Another frame is needed.')
+        if not relaxed:
+            raise ValueError('The source contact prediction disagrees with its foot height. Another frame is needed.')
+        pose['warnings'].append('Relaxed foot-contact fallback used for this dynamic snapshot; check foot placement in Pose Studio.')
     pose['bodyGenerator'] = dict(version=1, provider='kimodo', frame=index, seed=int(clip['seed']), supportKind=contact_kind,floorRequirements=requirements(prompt),sourceUnits='meters', sourceClearanceCm=max(0., float(source_clearance)-2.), maximumDirectionErrorDegrees=max(errors))
     if rig != original_rig: raise ValueError('SOMA fitting changed protected target rig metadata.')
     validate_pose(pose)
@@ -148,58 +151,70 @@ def frame_scores(clip, prompt, constraints=None):
     walking = bool(re.search(r'\b(?:walk|walks|walking|run|runs|running)\b', prompt, re.I))
     happy = bool(re.search(r'\b(?:happy|celebrat\w*)\b', prompt, re.I))
     def angle(a, b): return math.acos(float(np.clip(unit(a)@unit(b), -1, 1)))/math.pi
+    vel_limit = .24 if jumping else .12
+    acc_limit = .20 if jumping else .10
     scores = {}
-    for index in range(5, 85):
-        if velocity[index] > .12 or acceleration[index-1] > .10: continue
-        contact = np.asarray(clip['foot_contacts'][index])
-        p = {name:local[index, number] for name, number in names.items()}
-        height = min(points[index, names[s+part], 1] for s in ('Left','Right') for part in ('Foot','ToeBase','ToeEnd'))-.02
-        if contact_kind=='upright' and not any(contact > .5) and height < .005: continue
-        posture_penalty=0.
-        if contact_kind!='upright':
-            chest=unit(points[index,names['Chest']]-points[index,names['Hips']]); vertical=chest[1]
-            hand_y=max(points[index,names[s+'Hand'],1] for s in ('Left','Right'))
-            knee_y=max(points[index,names[s+'Shin'],1] for s in ('Left','Right')) if contact_kind=='crawl' else min(points[index,names[s+'Shin'],1] for s in ('Left','Right'))
-            if contact_kind=='kneel' and floor_requirements.get('kneeSide'):knee_y=points[index,names[('Left' if floor_requirements['kneeSide']=='l' else 'Right')+'Shin'],1]
-            if contact_kind=='kneel' and knee_y>.12:continue
-            if contact_kind=='crawl' and (hand_y>.12 or knee_y>.12 or abs(vertical)>.7):continue
-            if contact_kind=='lying' and (abs(vertical)>.4 or points[index,names['Hips'],1]>.3):continue
-            if contact_kind=='inverted' and (vertical>-.4 or hand_y>.12):continue
-            if contact_kind=='seated' and floor_requirements.get('flatFeet'):
-                # Source posture ranks proposals; fixed floor/contact tolerances
-                # belong to the final captured Genesis rig, after bounded fit.
-                posture_penalty+=max(0.,.5-vertical)*5
-                for side in ('Left','Right'):
-                    thigh=points[index,names[side+'Shin']]-points[index,names[side+'Leg']]
-                    shin=points[index,names[side+'Foot']]-points[index,names[side+'Shin']]
-                    posture_penalty+=abs(unit(thigh)[1])*2+max(0.,unit(shin)[1]+.5)*2
-        if jumping and (any(contact > .5) or height < .04): continue
-        if weight in ('l','r'):
-            side, other, offset = ('Left','Right',0) if weight=='l' else ('Right','Left',3)
-            center = .6*p['Hips']+.3*p['Chest']+.1*p['Head']
-            if not any(contact[offset:offset+3] > .5) or np.linalg.norm((center-p[side+'Foot'])[[0,2]])+.01 > np.linalg.norm((center-p[other+'Foot'])[[0,2]]): continue
-        elbows = {}; knees = {}; active = []
-        for side, prefix in [('l','Left'), ('r','Right')]:
-            elbows[side] = angle(p[prefix+'ForeArm']-p[prefix+'Arm'], p[prefix+'Hand']-p[prefix+'ForeArm'])
-            knees[side] = angle(p[prefix+'Shin']-p[prefix+'Leg'], p[prefix+'Foot']-p[prefix+'Shin'])
-            if side not in fixed_arms:
-                elevation = angle(p[prefix+'ForeArm']-p[prefix+'Arm'], np.array([0.,-1.,0.]))
-                active.append(elevation+.5*elbows[side])
-        arm = float(np.mean(active)) if active else 0.
-        knee = float(np.mean([v for s,v in knees.items() if s not in fixed_legs])) if len(fixed_legs)<2 else 0.
-        arm_asym = abs(elbows['l']-elbows['r']) if not fixed_arms else 0.
-        leg_asym = abs(knees['l']-knees['r']) if not fixed_legs else 0.
-        spine = unit(p['Chest']-p['Hips']); curve = abs(spine[0])+.5*abs(spine[2])
-        facing = rotations[index,names['Hips']].T@rotations[index,names['Chest']]@np.array([0.,0.,1.])
-        twist = abs(math.atan2(facing[0], facing[2]))/math.pi
-        if jumping: score = height*3+knee*.6+arm*.15
-        elif dancing: score = 1.4*arm+.8*knee+.8*(arm_asym+leg_asym)+.5*(twist+curve)
-        elif walking:
-            stride = abs(p['LeftFoot'][2]-p['RightFoot'][2]) if not fixed_legs else 0.
-            score = stride*2+knee*.6+leg_asym*.5+arm*.15
-        elif happy: score = arm*.8+knee*.4+(arm_asym+leg_asym)*.3+curve*.3
-        else: score = (arm_asym+leg_asym)*.4+curve*.4+twist*.3+knee*.15
-        scores[index] = float(score-posture_penalty)
+    def evaluate_frames(relaxed=False):
+        out = {}
+        for index in range(5, 85):
+            if not relaxed and (velocity[index] > vel_limit or acceleration[index-1] > acc_limit): continue
+            contact = np.asarray(clip['foot_contacts'][index])
+            p = {name:local[index, number] for name, number in names.items()}
+            height = min(points[index, names[s+part], 1] for s in ('Left','Right') for part in ('Foot','ToeBase','ToeEnd'))-.02
+            if not relaxed and contact_kind=='upright' and not any(contact > .5) and height < .005: continue
+            posture_penalty=0.
+            if contact_kind!='upright':
+                chest=unit(points[index,names['Chest']]-points[index,names['Hips']]); vertical=chest[1]
+                hand_y=max(points[index,names[s+'Hand'],1] for s in ('Left','Right'))
+                knee_y=max(points[index,names[s+'Shin'],1] for s in ('Left','Right')) if contact_kind=='crawl' else min(points[index,names[s+'Shin'],1] for s in ('Left','Right'))
+                if contact_kind=='kneel' and floor_requirements.get('kneeSide'):knee_y=points[index,names[('Left' if floor_requirements['kneeSide']=='l' else 'Right')+'Shin'],1]
+                if not relaxed and contact_kind=='kneel' and knee_y>.12:continue
+                if not relaxed and contact_kind=='crawl' and (hand_y>.12 or knee_y>.12 or abs(vertical)>.7):continue
+                if not relaxed and contact_kind=='lying' and (abs(vertical)>.4 or points[index,names['Hips'],1]>.3):continue
+                if not relaxed and contact_kind=='inverted' and (vertical>-.4 or hand_y>.12):continue
+                if contact_kind=='seated' and floor_requirements.get('flatFeet'):
+                    # Source posture ranks proposals; fixed floor/contact tolerances
+                    # belong to the final captured Genesis rig, after bounded fit.
+                    posture_penalty+=max(0.,.5-vertical)*5
+                    for side in ('Left','Right'):
+                        thigh=points[index,names[side+'Shin']]-points[index,names[side+'Leg']]
+                        shin=points[index,names[side+'Foot']]-points[index,names[side+'Shin']]
+                        posture_penalty+=abs(unit(thigh)[1])*2+max(0.,unit(shin)[1]+.5)*2
+            if not relaxed and jumping and (any(contact > .5) or height < .04): continue
+            if relaxed and jumping and height < .005: continue
+            if not relaxed and weight in ('l','r'):
+                side, other, offset = ('Left','Right',0) if weight=='l' else ('Right','Left',3)
+                center = .6*p['Hips']+.3*p['Chest']+.1*p['Head']
+                if not any(contact[offset:offset+3] > .5) or np.linalg.norm((center-p[side+'Foot'])[[0,2]])+.01 > np.linalg.norm((center-p[other+'Foot'])[[0,2]]): continue
+            elbows = {}; knees = {}; active = []
+            for side, prefix in [('l','Left'), ('r','Right')]:
+                elbows[side] = angle(p[prefix+'ForeArm']-p[prefix+'Arm'], p[prefix+'Hand']-p[prefix+'ForeArm'])
+                knees[side] = angle(p[prefix+'Shin']-p[prefix+'Leg'], p[prefix+'Foot']-p[prefix+'Shin'])
+                if side not in fixed_arms:
+                    elevation = angle(p[prefix+'ForeArm']-p[prefix+'Arm'], np.array([0.,-1.,0.]))
+                    active.append(elevation+.5*elbows[side])
+            arm = float(np.mean(active)) if active else 0.
+            knee = float(np.mean([v for s,v in knees.items() if s not in fixed_legs])) if len(fixed_legs)<2 else 0.
+            arm_asym = abs(elbows['l']-elbows['r']) if not fixed_arms else 0.
+            leg_asym = abs(knees['l']-knees['r']) if not fixed_legs else 0.
+            spine = unit(p['Chest']-p['Hips']); curve = abs(spine[0])+.5*abs(spine[2])
+            facing = rotations[index,names['Hips']].T@rotations[index,names['Chest']]@np.array([0.,0.,1.])
+            twist = abs(math.atan2(facing[0], facing[2]))/math.pi
+            if jumping: score = height*3+knee*.6+arm*.15
+            elif dancing: score = 1.4*arm+.8*knee+.8*(arm_asym+leg_asym)+.5*(twist+curve)
+            elif walking:
+                stride = abs(p['LeftFoot'][2]-p['RightFoot'][2]) if not fixed_legs else 0.
+                score = stride*2+knee*.6+leg_asym*.5+arm*.15
+            elif happy: score = arm*.8+knee*.4+(arm_asym+leg_asym)*.3+curve*.3
+            else: score = (arm_asym+leg_asym)*.4+curve*.4+twist*.3+knee*.15
+            if relaxed:
+                posture_penalty += max(0., velocity[index]-vel_limit)*4. + max(0., acceleration[index-1]-acc_limit)*4.
+                if jumping and any(contact > .5): posture_penalty += .5
+            out[index] = float(score-posture_penalty)
+        return out
+    scores = evaluate_frames(relaxed=False)
+    if not scores:
+        scores = evaluate_frames(relaxed=True)
     return scores
 
 

@@ -3,7 +3,8 @@ import gzip
 import hashlib
 import json
 import sys
-from pathlib import Path
+import urllib.parse
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'src-tauri/engine-catalogue.json.gz'
@@ -48,7 +49,7 @@ def apply_published(catalogue):
             if [row['path'] for row in component['files']] != ['models/camera/model.pt']:
                 raise ValueError('Cannot narrow camera ownership with an unexpected inventory')
             component['roots'] = ['models/camera/model.pt']
-    path = ROOT/'scripts/component-releases.json'
+    path = ROOT / 'scripts/component-releases.json'
     if not path.exists():
         return catalogue
     for release in json.loads(path.read_text())['components']:
@@ -59,20 +60,92 @@ def apply_published(catalogue):
         records = sorted(component['files'], key=lambda f: f['path'])
         signature = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         if signature != release['inventorySha256']:
-            raise ValueError('Published pack no longer matches '+component['id']+'; build a new immutable release')
+            raise ValueError('Published pack no longer matches ' + component['id'] + '; build a new immutable release')
         component['artifacts'] = [release['artifact'], *release.get('additionalArtifacts', [])]
         component['note'] = release['note']
     return catalogue
 
 
+def _mirror_repo_path(component, artifact, item):
+    cid = component['id']
+    target = artifact.get('target')
+    if target and not artifact.get('parts'):
+        rel = target
+        for root in component.get('roots', []):
+            prefix = root.rstrip('/') + '/'
+            if target.startswith(prefix):
+                rel = target[len(prefix):]
+                break
+            if target == root:
+                rel = PurePosixPath(target).name
+                break
+        return f'components/{cid}/{rel}'
+    first_url = item['urls'][0]
+    name = PurePosixPath(urllib.parse.urlparse(first_url).path).name
+    return f'components/{cid}/{name}'
+
+
+def apply_mirrors(catalogue):
+    path = ROOT / 'scripts/download-mirrors.json'
+    if not path.is_file():
+        return catalogue
+    config = json.loads(path.read_text(encoding='utf-8'))
+    repo_cfg = config.get('mirrorRepo', {})
+    repo_id = repo_cfg.get('repo', '')
+    hf_base = repo_cfg.get('hfBaseUrl', '').rstrip('/')
+    hf_mirror_base = repo_cfg.get('hfMirrorBaseUrl', '').rstrip('/')
+    source_overrides = config.get('sourceOverrides', {})
+    upstream_overrides = config.get('upstreamOverrides', {})
+    removed = set(config.get('removedUrls', []))
+
+    def is_stale_mirror(url):
+        if url in removed:
+            return True
+        return bool(repo_id) and (f'/{repo_id}/resolve/' in url)
+
+    for component in catalogue['components']:
+        cid = component['id']
+        if cid in source_overrides:
+            component['source'] = source_overrides[cid]
+        for artifact in component.get('artifacts', []):
+            entries = artifact.get('parts') or [artifact]
+            for item in entries:
+                sha = item['sha256']
+                urls = []
+                for url in upstream_overrides.get(sha, []):
+                    if url not in urls:
+                        urls.append(url)
+                for url in item.get('urls', []):
+                    if not is_stale_mirror(url) and url not in urls:
+                        urls.append(url)
+                if not urls:
+                    continue
+                item['urls'] = urls
+                repo_path = _mirror_repo_path(component, artifact, item)
+                for base in (hf_base, hf_mirror_base):
+                    if base:
+                        mirror_url = f'{base}/{repo_path}'
+                        if mirror_url not in urls:
+                            urls.append(mirror_url)
+                item['urls'] = urls
+    return catalogue
+
+
 def main():
+    if '--sync-mirrors' in sys.argv:
+        previous = json.loads(gzip.decompress(OUT.read_bytes()))
+        previous['components'] = [c for c in previous['components'] if not c['id'].startswith(('wilor-', 'dposer-', 'accurate-face'))]
+        updated = apply_mirrors(apply_published(previous))
+        OUT.write_bytes(gzip.compress(json.dumps(updated, separators=(',', ':')).encode(), mtime=0))
+        print('Synced download mirrors; existing engine pins preserved.', flush=True)
+        return
     if '--optional-only' in sys.argv:
-        previous=json.loads(gzip.decompress(OUT.read_bytes()))
-        previous['components']=[c for c in previous['components'] if not c['id'].startswith(('kimodo-','clue-','guidance-'))]
-        for name in ('kimodo-components.json','diagnostic-components.json','guidance-components.json'):
-            previous['components'].extend(json.loads((ROOT/'worker'/name).read_text(encoding='utf-8'))['components'])
-        OUT.write_bytes(gzip.compress(json.dumps(apply_published(previous),separators=(',',':')).encode(),mtime=0))
-        print('Updated optional component metadata; existing engine pins preserved.',flush=True)
+        previous = json.loads(gzip.decompress(OUT.read_bytes()))
+        previous['components'] = [c for c in previous['components'] if not c['id'].startswith(('kimodo-', 'clue-', 'guidance-', 'wilor-', 'dposer-', 'accurate-face'))]
+        for name in ('kimodo-components.json', 'diagnostic-components.json', 'guidance-components.json'):
+            previous['components'].extend(json.loads((ROOT / 'worker' / name).read_text(encoding='utf-8'))['components'])
+        OUT.write_bytes(gzip.compress(json.dumps(apply_mirrors(apply_published(previous)), separators=(',', ':')).encode(), mtime=0))
+        print('Updated optional component metadata; existing engine pins preserved.', flush=True)
         return
     components = []
     def component(key, label, version, roots, files, artifacts=None, source=None, required=True, note=''):
@@ -95,7 +168,7 @@ def main():
         'legacy-detector': ('YOLOX fallback detector', ['models/detection/yolox_s.onnx'], ['models/detection/yolox_s.onnx']),
     }
     urls = {
-        'models/camera/model.pt': 'https://huggingface.co/Ruicheng/moge-2-vitl-normal/resolve/main/model.pt',
+        'models/camera/model.pt': 'https://huggingface.co/microsoft/moge-2-vitl-normal/resolve/645fabb53d03bef4aba84af20855c47b5dc0fe50/model.pt',
         'models/segmentation/sam2.1_hiera_tiny.pt': 'https://dl.fbaipublicfiles.com/segment_anything_2/092824/sam2.1_hiera_tiny.pt',
         'models/detection/yolox_s.onnx': 'https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_s.onnx',
     }
@@ -123,10 +196,11 @@ def main():
     kimodo_catalogue = ROOT / 'worker/kimodo-components.json'
     if kimodo_catalogue.is_file():
         components.extend(json.loads(kimodo_catalogue.read_text(encoding='utf-8'))['components'])
-    components.extend(json.loads((ROOT/'worker/diagnostic-components.json').read_text(encoding='utf-8'))['components'])
-    guidance=ROOT/'worker/guidance-components.json'
-    if guidance.is_file():components.extend(json.loads(guidance.read_text(encoding='utf-8'))['components'])
-    OUT.write_bytes(gzip.compress(json.dumps(apply_published(dict(version=1, components=components)), separators=(',', ':')).encode(), mtime=0))
+    components.extend(json.loads((ROOT / 'worker/diagnostic-components.json').read_text(encoding='utf-8'))['components'])
+    guidance = ROOT / 'worker/guidance-components.json'
+    if guidance.is_file():
+        components.extend(json.loads(guidance.read_text(encoding='utf-8'))['components'])
+    OUT.write_bytes(gzip.compress(json.dumps(apply_mirrors(apply_published(dict(version=1, components=components))), separators=(',', ':')).encode(), mtime=0))
     print('Catalogue metadata:', OUT.stat().st_size, 'bytes. No packs built.', flush=True)
 
 

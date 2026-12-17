@@ -106,6 +106,8 @@ def import_image(root, payload):
         raise ValueError('Choose an image file smaller than 100 MB')
     kind=payload.get('kind','photo')
     if kind not in ('photo','relative-depth','metric-depth'):raise ValueError('Choose Photo, Relative depth or Metric depth')
+    purpose=payload.get('purpose','pose')
+    if purpose not in ('pose','expression'):raise ValueError('Invalid import purpose')
     if kind!='photo':
         import numpy as np
         with Image.open(source) as depth_image:
@@ -130,7 +132,10 @@ def import_image(root, payload):
     thumbnail.thumbnail((240, 180))
     thumbnail.save(folder / 'thumb.jpg', quality=85)
     meta = read_json(folder / 'image.json', {})
-    meta.update(id=image_id, name=source.name, width=image.width, height=image.height, created=time.time(),inputKind=kind,depthConvention='white-near' if kind=='relative-depth' else 'camera-z' if kind=='metric-depth' else None,originalSha256=original['sha256'],originalMode=original_mode,referenceOriginal=original['sha256'])
+    has_pose_data = (folder / 'people.json').is_file() or (folder / 'extraction-preview.json').is_file() or any(folder.glob('solve-*.json'))
+    was_existing_pose = bool(meta.get('id')) and meta.get('expressionOnly') is not True and (has_pose_data or not any(folder.glob('*-expression.json')))
+    expression_only = (purpose == 'expression') and not was_existing_pose and not has_pose_data
+    meta.update(id=image_id, name=source.name, width=image.width, height=image.height, created=time.time(),inputKind=kind,depthConvention='white-near' if kind=='relative-depth' else 'camera-z' if kind=='metric-depth' else None,originalSha256=original['sha256'],originalMode=original_mode,referenceOriginal=original['sha256'],expressionOnly=expression_only)
     atomic_json(folder / 'image.json', meta)
     trim_history(root,keep=image_id)
     return dict(meta, url=data_url(image), people=read_json(folder / 'people.json', []))
@@ -176,6 +181,9 @@ def history(root):
     rows = []
     for _, folder, meta in sorted(candidates, key=lambda item:item[0], reverse=True):
         try:
+            has_pose = (folder/'extraction-preview.json').is_file() or any(folder.glob('solve-*.json'))
+            if not has_pose and (meta.get('expressionOnly') is True or (meta.get('expressionOnly') is None and any(folder.glob('*-expression.json')) and not (folder/'people.json').is_file())):
+                continue
             meta['thumbnail'] = 'data:image/jpeg;base64,' + base64.b64encode((folder/'thumb.jpg').read_bytes()).decode('ascii')
             meta['solved'] = (folder/'extraction-preview.json').is_file() or any(folder.glob('solve-*.json'))
             rows.append(meta)

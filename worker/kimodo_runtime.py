@@ -119,10 +119,13 @@ class Runtime:
 
     def idle(self):
         free = available_memory()
-        if self.encoder and (time.monotonic()-self.last_used >= IDLE_SECONDS or free is not None and free < 2*1024**3): self.release()
+        elapsed = time.monotonic() - self.last_used
+        if self.encoder and (elapsed >= IDLE_SECONDS or (elapsed >= 15. and free is not None and free < 2*1024**3)):
+            self.release()
 
-    def status(self):
-        self.idle()
+    def status(self, check_idle=True):
+        if check_idle:
+            self.idle()
         if any(child and child.poll() is not None for child in (self.encoder, self.motion)):
             self.release(); self.error = 'A Kimodo helper stopped. Load it again to retry.'
         if self.signature and self.signature != pack_signature(): self.release(); self.error = 'Kimodo files changed. Load the matching pack again.'
@@ -142,6 +145,8 @@ class Runtime:
         return child
 
     def message(self, request, progress, timeout=180):
+        if self.motion is None or self.motion.stdin is None:
+            raise ValueError('Kimodo motion helper is not loaded. Click Load Kimodo and retry.')
         self.motion.stdin.write((json.dumps(request, allow_nan=False)+'\n').encode()); self.motion.stdin.flush()
         deadline = time.monotonic()+timeout
         current = ['Kimodo · '+request.get('label', 'Preparing motion'), -1]
@@ -162,7 +167,9 @@ class Runtime:
             else: raise ValueError('Unknown Kimodo response.')
 
     def load(self, progress):
-        if self.status()['ready']: self.last_used = time.monotonic(); return self.status()
+        if self.status(check_idle=False)['ready']:
+            self.last_used = time.monotonic()
+            return self.status(check_idle=False)
         self.release(); self.error = ''; start = time.monotonic()
         try:
             verify(self.root, progress)
@@ -180,7 +187,7 @@ class Runtime:
             self.message(dict(method='load', label='Loading CUDA motion generator'), progress)
             self.last_used = time.monotonic(); self.signature = pack_signature()
             self.timings['loadSeconds'] = self.last_used-start
-            return self.status()
+            return self.status(check_idle=False)
         except BaseException as error:
             self.release(); self.error = '' if isinstance(error, InterruptedError) else str(error); raise
 
@@ -201,6 +208,8 @@ class Runtime:
             value = self.cache.pop(key); self.cache[key] = value
             return prompt, value, True
         start = time.monotonic(); data = prompt.encode()
+        if self.encoder is None or self.encoder.stdin is None:
+            raise ValueError('Kimodo text encoder is not loaded. Click Load Kimodo and retry.')
         self.encoder.stdin.write(struct.pack('<I', len(data))+data); self.encoder.stdin.flush()
         tick = lambda: progress('Encoding body direction on CPU', -1)
         deadline = time.monotonic()+150

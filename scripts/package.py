@@ -91,15 +91,16 @@ def record_build(root, expected_source):
     return {'applicationVersion': version, 'executableSha256': receipt['executableSha256'], 'sourceSha256': receipt['source']['sha256']}
 
 
-def core_inputs(root):
+def core_inputs(root, webview2_root=None):
     files = {'PoseSnap.exe': safe_file(root, 'src-tauri/target/release/PoseSnap.exe')}
     catalogue = json.loads(gzip.decompress((root/'src-tauri/engine-catalogue.json.gz').read_bytes()))
     browser = next(c for c in catalogue['components'] if c['id'] == 'browser')
+    browser_root = Path(webview2_root).resolve() if webview2_root else root
     for expected in browser['files']:
         relative = expected['path']
         if not relative.startswith('runtime/webview2/'):
             raise ValueError('Unexpected browser root')
-        path = safe_file(root, relative)
+        path = safe_file(browser_root, relative)
         if path.stat().st_size != expected['size'] or digest(path) != expected['sha256']:
             raise ValueError('Private WebView2 does not match its pinned catalogue: '+relative)
         files[relative] = path
@@ -128,7 +129,7 @@ def copy_or_reuse(source, target, prior=None):
         shutil.copy2(source, target)
 
 
-def stage(root, label, archive=False, reuse=None, final=False):
+def stage(root, label, archive=False, reuse=None, final=False, release_root=None, webview2_root=None):
     version = app_version(root)
     channel=read(root/'package.json').get('releaseChannel','stable')
     if final and channel=='development':
@@ -136,7 +137,8 @@ def stage(root, label, archive=False, reuse=None, final=False):
     if not final and not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}', label):
         raise ValueError('Use a simple unique candidate label')
     suffix = '' if final else '-'+label
-    destination = root/'release'/f'PoseSnap-{version}{suffix}-Windows-x64'
+    out_parent = Path(release_root).resolve() if release_root else root/'release'
+    destination = out_parent/f'PoseSnap-{version}{suffix}-Windows-x64'
     output = Path(str(destination)+'.zip')
     if destination.exists() or output.exists() or output.with_suffix('.zip.partial').exists():
         raise ValueError('Candidate already exists. Use a new label; never merge distributions.')
@@ -148,7 +150,7 @@ def stage(root, label, archive=False, reuse=None, final=False):
     build = read(root/'src-tauri/target/release/build-receipt.json')
     if build['applicationVersion'] != version or build['source'] != source_identity(root) or build['executableSha256'] != digest(root/'src-tauri/target/release/PoseSnap.exe'):
         raise ValueError('Release binary is stale. Rebuild before packaging.')
-    files, catalogue = core_inputs(root)
+    files, catalogue = core_inputs(root, webview2_root=webview2_root)
     total = sum(p.stat().st_size for p in files.values())
     if total >= CORE_LIMIT:
         raise ValueError('Core exceeds the 1 GiB target before staging')
@@ -229,13 +231,15 @@ def main():
     parser.add_argument('--verify', type=Path)
     parser.add_argument('--initialized', action='store_true', help='Permit app-created data/temp/logs only during local verification')
     parser.add_argument('--reuse-stage', type=Path, help='Reuse unchanged files from a verified immutable local staging directory; never merges outputs')
+    parser.add_argument('--release-root', type=Path, help='Optional staging parent directory (defaults to release/)')
+    parser.add_argument('--webview2-root', type=Path, help='Optional verified installation root providing pinned runtime/webview2 files')
     args = parser.parse_args()
     if args.source_signature:
         print(source_identity(ROOT)['sha256'])
         return
     if args.record_build and not args.expect_source:
         parser.error('--record-build requires --expect-source')
-    result = record_build(ROOT, args.expect_source) if args.record_build else verify(args.verify, args.initialized) if args.verify else stage(ROOT, args.label, args.zip, args.reuse_stage, args.final)
+    result = record_build(ROOT, args.expect_source) if args.record_build else verify(args.verify, args.initialized) if args.verify else stage(ROOT, args.label, args.zip, args.reuse_stage, args.final, args.release_root, args.webview2_root)
     print(json.dumps(result, indent=2))
 
 

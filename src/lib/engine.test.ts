@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineIndicator, expressionIndicator, workspaceEngineIndicator, setupPlan, type EngineStatus } from './engine';
+import { engineIndicator, expressionIndicator, workspaceEngineIndicator, setupPlan, mirrorLabel, mirrorCount, webSearchUrl, type EngineStatus } from './engine';
 
 const installed:EngineStatus={version:1,root:'PoseSnap',phase:'ready',ready:true,runtimeReady:true,active:false,message:'Components and GPU verified.',components:[],transfers:[],gpu:'Fixture GPU'};
 describe('engine state shown in the workspace',()=>{
@@ -40,15 +40,15 @@ describe('engine state shown in the workspace',()=>{
   });
 });
 describe('complete installation planning',()=>{
-  const ids=['python','body','camera','segmentation','interaction-detector','wholebody','hands','expression','kimodo-encoder','kimodo-motion','kimodo-runtime','clue-body','legacy-detector'];
+  const ids=['python','body','camera','segmentation','interaction-detector','legacy-detector','wholebody','hands','expression','kimodo-encoder','kimodo-motion','kimodo-runtime','guidance-shade','guidance-shade-detail','clue-body'];
   const missing={...installed,components:ids.map(id=>({id,label:id,state:'missing',downloadable:true,downloadBytes:10,installedBytes:20,required:false}))} as EngineStatus;
-  it('includes dependencies and every mode by default, but no optional diagnostics/fallback',()=>{
-    const plan=setupPlan(missing);expect(plan.pending.map(c=>c.id)).toEqual(ids.slice(0,11));expect(plan.unavailable).toEqual([]);expect(plan.downloadBytes).toBe(110);
+  it('includes dependencies, fallback detector, guidance and every mode by default, excluding optional CLUE',()=>{
+    const plan=setupPlan(missing);expect(plan.pending.map(c=>c.id)).toEqual(ids.slice(0,14));expect(plan.unavailable).toEqual([]);expect(plan.downloadBytes).toBe(140);
   });
-  it('offers a complete smaller pose/expression setup and excludes installed components',()=>{
+  it('offers a complete smaller pose/expression setup (including YOLOX fallback) and excludes installed components',()=>{
     const state={...missing,components:missing.components.map(c=>c.id==='python'?{...c,state:'installed' as const}:c)};
-    expect(setupPlan(state,'pose-expression').pending.map(c=>c.id)).toEqual(ids.slice(1,8));
-    expect(setupPlan(state,'pose-expression').installedBytes).toBe(140);
+    expect(setupPlan(state,'pose-expression').pending.map(c=>c.id)).toEqual(ids.slice(1,9));
+    expect(setupPlan(state,'pose-expression').installedBytes).toBe(160);
   });
   it('does not mistake an unhosted requirement for successful complete setup',()=>{
     const state={...missing,components:missing.components.filter(c=>c.id!=='body').map(c=>c.id==='python'?{...c,downloadable:false}:c)};
@@ -65,5 +65,16 @@ describe('optional guidance setup is explicit',()=>{
   it('does not include retired trial components in guidance installation',()=>{
     expect(setupPlan(engine,'guidance').pending.map(c=>c.id)).not.toContain('guidance-moge3-model');
     expect(setupPlan(engine,'guidance').pending.map(c=>c.id)).not.toContain('guidance-moge3-runtime');
+  });
+});
+
+describe('mirror fallback helpers',()=>{
+  it('formats active mirror labels and counts configured mirrors per file',()=>{
+    expect(mirrorLabel({componentId:'camera',label:'model.pt',bytes:10,total:100,bytesPerSecond:5,sourceIndex:2,sourceCount:3,sourceHost:'huggingface.co'})).toBe('Mirror 2/3 · huggingface.co');
+    expect(mirrorLabel({componentId:'camera',label:'model.pt',bytes:10,total:100,bytesPerSecond:5,sourceIndex:1,sourceCount:1,sourceHost:'huggingface.co'})).toBe('huggingface.co');
+    const comp={id:'camera',label:'MoGe shared camera',version:'Pinned',required:true,state:'attention' as const,locations:[],relativeLocations:[],installedBytes:10,downloadBytes:10,source:'https://huggingface.co/microsoft/moge-2-vitl-normal',downloadSources:['a','b','c'],downloadable:true,message:'',manualFiles:[{label:'model.pt',targetPath:'models/camera/model.pt',size:10,sha256:'0'.repeat(64),urls:['https://a','https://b','https://c']}]};
+    expect(mirrorCount(comp)).toBe(3);
+    expect(webSearchUrl(comp,comp.manualFiles[0])).toContain('MoGe');
+    expect(webSearchUrl(comp,comp.manualFiles[0])).toContain('model.pt');
   });
 });

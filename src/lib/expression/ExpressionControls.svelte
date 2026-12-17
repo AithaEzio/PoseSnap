@@ -2,7 +2,9 @@
   import { SlidersHorizontal, ChevronDown, RotateCcw, Eye, ScanFace, Smile, FolderOpen } from 'lucide-svelte';
   import { tooltip } from '../tooltip';
   import { liveNumber } from '../liveNumber';
-  import { detailSliders, detectedDetailGroups, detailValue, adjustDetail, resetDetail, detailStatus } from './details';
+  import { detailSliders, detectedDetailGroups, detailValue, resetDetail, detailStatus } from './details';
+  import { adjustDetailWithMirror, equalizeEyeAsymmetry } from './asymmetry';
+  import ExpressionDeltaBars from './ExpressionDeltaBars.svelte';
   import { regionLabels, type ExpressionOptions, type ExpressionSource, type FaceProfile, type TargetExpression, type FaceRegion } from './types';
   let {source,options,target,profile,rigLabel,busy,desktop,neutral,collapsed=$bindable(false),onChange,onCompare,onReset,onOpen,onZeroDaz,onNumberFocus=()=>{}}:{
     source:ExpressionSource|null;options:ExpressionOptions;target:TargetExpression|null;profile?:FaceProfile;rigLabel:string;
@@ -10,13 +12,13 @@
     onCompare:()=>void;onReset:()=>void;onOpen:()=>void;onZeroDaz:()=>void;
     onNumberFocus?:(focused:boolean)=>void;
   }=$props();
-  let area=$state<'mouth'|'cheeks'|'eyes'|'gaze'>('mouth'),side=$state<'Left'|'Right'>('Left');
+  let area=$state<'mouth'|'cheeks'|'eyes'|'gaze'>('mouth'),side=$state<'Left'|'Right'>('Left'),mirrorLock=$state(false);
   const areas=[{id:'mouth',label:'Mouth'},{id:'cheeks',label:'Cheeks'},{id:'eyes',label:'Eyes'},{id:'gaze',label:'Gaze'}] as const;
   const sliders=$derived(detailSliders.filter(slider=>slider.region===area&&(area!=='eyes'||slider.id.endsWith(side))));
   type DetectedDetail=typeof detectedDetailGroups[number]['items'][number];
   const detected=$derived(detectedDetailGroups.flatMap<DetectedDetail>(group=>group.items).filter(([action,,region])=>region===area&&(area!=='eyes'||action.endsWith(side))));
   function strength(value:number){if(!source||busy||!Number.isFinite(value))return;onChange({...options,strength:Math.max(0,Math.min(150,value))/100});}
-  function detail(id:typeof detailSliders[number]['id'],value:number){if(!source||busy||!Number.isFinite(value))return;onChange(adjustDetail(id,value/100,options));}
+  function detail(id:typeof detailSliders[number]['id'],value:number){if(!source||busy||!Number.isFinite(value))return;onChange(adjustDetailWithMirror(id,value/100,options,mirrorLock));}
   function holdRefit(input:HTMLInputElement){
     let focused=false;
     const focus=()=>{if(!focused){focused=true;onNumberFocus(true);}};
@@ -38,7 +40,7 @@
   </div>
   {#if !collapsed}<div class="editor-body">
     {#if source}
-      <div class="selected-joint-card expression-selection"><div><small>FACE {source.face.id} · {source.kind==='text'?'TEXT AUTHORED':'EXTRACTED'}</small><strong>{rigLabel}</strong><span>{target?`${target.supported} / ${target.total} movements supported`:busy?'Fitting facial controls…':profile?'Source preview':'Connect this figure to export'}</span></div></div>
+      <div class="selected-joint-card expression-selection"><div><small>FACE {source.face.id} · {source.kind==='text'?'TEXT AUTHORED':'EXTRACTED'}</small><strong>{rigLabel}</strong><span>{target?`${target.supported} / ${target.total} movements supported${profile?.metadataSource==='builtin'?' · Built-in DUF controls':''}`:busy?'Fitting facial controls…':profile?'Source preview':'Connect this figure to export'}</span></div></div>
       <div class="expression-compare" role="group" aria-label="Expression comparison">
         <button class="compact-button" class:active={!neutral} aria-pressed={!neutral} disabled={busy} onclick={()=>{if(neutral)onCompare();}} use:tooltip={'Show your expression with its current adjustments.'}><Smile size={13}/> Result</button>
         <button class="compact-button" class:active={neutral} aria-pressed={neutral} disabled={busy} onclick={()=>{if(!neutral)onCompare();}} use:tooltip={'Inspect the neutral preview. Your extracted expression and export values are kept.'}><Eye size={13}/> Neutral</button>
@@ -65,6 +67,7 @@
           {/each}
         </div>
       </details>
+      <ExpressionDeltaBars {source} {options} previewActions={target?.previewActions} bind:mirrorLock {busy} onEqualize={() => onChange(equalizeEyeAsymmetry(source, options, target?.previewActions))}/>
       <details class="editor-advanced expression-regions">
         <summary use:tooltip={'Choose the facial regions to transfer. Disabled and unknown regions are kept in DAZ.'}>Facial regions <ChevronDown size={13}/></summary>
         <div class="editor-advanced-body"><p class="editor-caption">Include a region, or explicitly set it to neutral.</p>

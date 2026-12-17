@@ -239,5 +239,35 @@ class ExpressionTests(unittest.TestCase):
         self.assertFalse(any(r.get('kind')=='expression' for r in replies[-1]['result']))
         self.assertEqual(pose.read_bytes(),b'previous body pose')
         self.assertEqual(json.loads((self.root/'expression.duf').read_text()),expr.duf(self.root,dict(expression=target)))
+    def test_builtin_fallback_exports_duf_for_g8f_g8m_and_g9_without_connection(self):
+        self.source['face']['actions'].update(jawOpen=.65,mouthSmileLeft=.5,browDownLeft=.4,eyeWideLeft=.5,eyeLookOutLeft=.75)
+        self.source['face']['extras']={'tongueOut':.4}
+        self.options['regions']['gaze']=True
+        for rig in ('g8f','g8m','g9'):
+            p=expr.profile(self.root,rig)
+            self.assertEqual(p['metadataSource'],'builtin')
+            target=self.target(rig)
+            self.assertTrue(any('built-in base' in w for w in target['warnings']))
+            doc=expr.duf(self.root,dict(expression=target))
+            urls={a['url']:a['keys'][0][1] for a in doc['scene']['animations']}
+            if rig=='g9':
+                self.assertAlmostEqual(urls['name://@selection#facs_bs_JawOpen:?value/value'],.65)
+                self.assertAlmostEqual(urls['name://@selection#facs_bs_TongueOut:?value/value'],.4)
+                self.assertAlmostEqual(urls['name://@selection/l_eye#YRotate:?value/value'],-12.0)
+            else:
+                self.assertAlmostEqual(urls['name://@selection#eCTRLMouthOpen:?value/value'],.65)
+                self.assertAlmostEqual(urls['name://@selection#eCTRLEyesSquint-WidenL:?value/value'],-.5)
+                self.assertAlmostEqual(urls['name://@selection#eCTRLTongueIn-Out:?value/value'],-.4)
+                self.assertAlmostEqual(urls['name://@selection/lEye#YRotate:?value/value'],-12.0)
+            connected=self.profile(rig)
+            self.assertEqual(connected['metadataSource'],'daz-selection')
+            self.assertNotEqual(connected['signature'],p['signature'])
+            self.assertEqual(expr.profile(self.root,rig)['metadataSource'],'daz-selection')
+    def test_live_apply_still_requires_connected_profile(self):
+        self.source['face']['actions']['jawOpen']=.5
+        target=self.target('g9')
+        fake_exe=self.root/'DAZStudio.exe';fake_exe.write_bytes(b'stub')
+        with self.assertRaisesRegex(ValueError,'Connect or refresh'):
+            expr.handoff(self.root,dict(expression=target,executable=str(fake_exe)),lambda *_:None)
 
 if __name__=='__main__':unittest.main()

@@ -20,6 +20,8 @@
     "editor.py",
     "evidence.py",
     "expression.py",
+    "expression_calibration.py",
+    "expression_defaults.py",
     "expression_figure.dsa",
     "extraction.py",
     "guidance-components.json",
